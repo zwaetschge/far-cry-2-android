@@ -585,6 +585,26 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         }
     }
 
+    private String resolveRenderRes(String pref) {
+        if (pref == null || pref.isEmpty() || "ingame".equals(pref)) return "";
+        if ("540".equals(pref)) return "960x540";
+        if ("720".equals(pref)) return "1280x720";
+        if ("900".equals(pref)) return "1600x900";
+        if ("1080".equals(pref)) return "1920x1080";
+        if ("native".equals(pref)) {
+            int w = gameView != null ? gameView.getWidth() : 0;
+            int h = gameView != null ? gameView.getHeight() : 0;
+            if (w <= 0 || h <= 0) {
+                android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+                getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+                w = Math.max(dm.widthPixels, dm.heightPixels);
+                h = Math.min(dm.widthPixels, dm.heightPixels);
+            }
+            if (w >= 640 && h >= 360) return (w & ~1) + "x" + (h & ~1);
+        }
+        return "";
+    }
+
     void startGame() {
         if (started || !gameReady() || importer != null) return;
         if (!surfaceReady) { startPending = true; return; }
@@ -603,6 +623,11 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         requestRefreshRate(surfaceHolderSurface());
         if (thermalCapFps > 0) nativeSetMaxFps(thermalCapFps);
         if (!envs.contains(";AC_LANGUAGE=")) nativeSetEnv("AC_LANGUAGE", Launcher.get(prefs, "lang"));
+        if (!envs.contains(";AC_RENDER_RES=")) {
+            String resPref = Launcher.get(prefs, "res");
+            String resVal = resolveRenderRes(resPref);
+            if (resVal != null && !resVal.isEmpty()) nativeSetEnv("AC_RENDER_RES", resVal);
+        }
         String drvMode = Launcher.get(prefs, "driver");
         if (!envs.contains(";AC_VK_DRIVER=")) nativeSetEnv("AC_VK_DRIVER", drvMode);
         if ("custom".equals(drvMode) && customDrivers.hasInstalled()) {
@@ -662,7 +687,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 + "App: " + ver + " (versionCode=" + code + ", mode=" + (nativeIsLazyJit() ? "Lazy JIT" : "AOT + Lazy JIT") + ")\n"
                 + "Device: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL
                 + " (Android " + android.os.Build.VERSION.RELEASE + ", SDK " + android.os.Build.VERSION.SDK_INT + ", ABI " + abi + ")\n"
-                + "Settings: fps=" + Launcher.get(prefs, "fps") + " | lang=" + Launcher.get(prefs, "lang") + "\n"
+                + "Settings: res=" + Launcher.get(prefs, "res") + " | fps=" + Launcher.get(prefs, "fps") + " | lang=" + Launcher.get(prefs, "lang") + "\n"
                 + "Vulkan Driver Config: " + drvMode + " | Custom: " + customInfo + "\n"
                 + "Vulkan Driver Native: " + (nativeDrv != null && !nativeDrv.isEmpty() ? nativeDrv : "(not started)") + "\n"
                 + "=============================\n";

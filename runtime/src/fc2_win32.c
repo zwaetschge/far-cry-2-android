@@ -134,23 +134,22 @@ static void shim_ToAsciiEx(void) {
     if (vk >= 0x20 && vk <= 0x7E && out) { wr16(out, (uint16_t)vk); RET(1, 6); }
     RET(0, 6);
 }
+extern int dxvkAndroidGetDisplayMode(uint32_t index, uint32_t *w, uint32_t *h);
+extern void dxvkAndroidGetCurrentMode(uint32_t *w, uint32_t *h);
 static void shim_EnumDisplaySettingsA(void) {
     uint32_t mode = ARG(1), dm = ARG(2);
     if (!dm) RET(0, 3);
-    int w = 1280, h = 720;
-    if (g_platform.get_display_size) g_platform.get_display_size(&w, &h);
-    static const int modes[][2] = { {1280, 720}, {1920, 1080}, {1024, 768}, {800, 600} };
-    int mw = w, mh = h;
-    if (mode != 0xFFFFFFFFu && mode != 0xFFFFFFFEu) {
-        if (mode == 0) { mw = w; mh = h; }
-        else if (mode <= 4) { mw = modes[mode - 1][0]; mh = modes[mode - 1][1]; }
-        else RET(0, 3);
+    uint32_t mw = 1280, mh = 720;
+    if (mode == 0xFFFFFFFFu || mode == 0xFFFFFFFEu) {
+        dxvkAndroidGetCurrentMode(&mw, &mh);
+    } else {
+        if (!dxvkAndroidGetDisplayMode(mode, &mw, &mh)) RET(0, 3);
     }
     wr16(dm + 36, 156);      /* dmSize = sizeof(DEVMODEA) */
     wr32(dm + 40, 0x005C0000u); /* DM_BITSPERPEL|DM_PELSWIDTH|DM_PELSHEIGHT|DM_DISPLAYFREQUENCY */
     wr32(dm + 104, 32);      /* dmBitsPerPel */
-    wr32(dm + 108, (uint32_t)mw);
-    wr32(dm + 112, (uint32_t)mh);
+    wr32(dm + 108, mw);
+    wr32(dm + 112, mh);
     wr32(dm + 120, 60);      /* dmDisplayFrequency */
     RET(1, 3);
 }

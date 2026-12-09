@@ -28,8 +28,9 @@ uintptr_t windowGeneration=0x1000;
 HWND currentHandle=nullptr;
 uint32_t screenWidth=1280,screenHeight=720;
 uint32_t renderWidth=0,renderHeight=0;
-// Buffer size set on the current window by resizeWindow (D3D9 Reset), 0 = the
-// window's own size. The swap chain must use it: a screen-sized swap chain on
+uint32_t preferredWidth=0,preferredHeight=0;
+// Buffer size set on the current window by resizeWindow / dxvkAndroidSetRenderSize,
+// 0 = the window's own size. The swap chain must use it: a screen-sized swap chain on
 // smaller buffers is cropped to their top-left corner by Android.
 uint32_t bufferWidth=0,bufferHeight=0;
 HMONITOR monitor(){return reinterpret_cast<HMONITOR>(uintptr_t{1});}
@@ -41,12 +42,48 @@ extern "C" void dxvkAndroidSetInstanceProcAddr(PFN_vkGetInstanceProcAddr entry){
 extern "C" PFN_vkGetInstanceProcAddr dxvkAndroidGetInstanceProcAddr(){
     auto entry=instanceProcAddr.load();return entry?entry:vkGetInstanceProcAddr;
 }
-extern "C" void dxvkAndroidSetRenderSize(uint32_t width,uint32_t height){std::lock_guard<std::mutex> guard(windowMutex);renderWidth=width;renderHeight=height;
+extern "C" void dxvkAndroidSetPreferredSize(uint32_t width,uint32_t height){
+    std::lock_guard<std::mutex> guard(windowMutex);
+    preferredWidth=width;preferredHeight=height;
+    if(width&&height){
+        renderWidth=width;renderHeight=height;
 #ifdef __ANDROID__
-    // Same as dxvkAndroidSetWindow when the window came first.
-    if(currentWindow&&!bufferWidth&&width&&height&&width<screenWidth&&height<screenHeight&&
-       ANativeWindow_setBuffersGeometry(currentWindow,width,height,0)==0){bufferWidth=width;bufferHeight=height;}
+        if(currentWindow){
+            uint32_t bw=(width<screenWidth||height<screenHeight)?width:screenWidth;
+            uint32_t bh=(width<screenWidth||height<screenHeight)?height:screenHeight;
+            if((bw!=bufferWidth||bh!=bufferHeight)&&ANativeWindow_setBuffersGeometry(currentWindow,bw,bh,0)==0){
+                bufferWidth=bw;bufferHeight=bh;
+            }
+        }
 #endif
+    }
+}
+extern "C" void dxvkAndroidSetRenderSize(uint32_t width,uint32_t height){
+    std::lock_guard<std::mutex> guard(windowMutex);
+    if(!width||!height)return;
+    renderWidth=width;renderHeight=height;
+#ifdef __ANDROID__
+    if(currentWindow){
+        uint32_t bw=(width<screenWidth||height<screenHeight)?width:screenWidth;
+        uint32_t bh=(width<screenWidth||height<screenHeight)?height:screenHeight;
+        if((bw!=bufferWidth||bh!=bufferHeight)&&ANativeWindow_setBuffersGeometry(currentWindow,bw,bh,0)==0){
+            bufferWidth=bw;bufferHeight=bh;
+        }
+    }
+#endif
+}
+extern "C" int dxvkAndroidGetDisplayMode(uint32_t index,uint32_t* width,uint32_t* height){
+    std::lock_guard<std::mutex> guard(windowMutex);
+    auto modes=androidDisplayModes(screenWidth,screenHeight,preferredWidth,preferredHeight);
+    if(index>=modes.size())return 0;
+    if(width)*width=modes[index].width;
+    if(height)*height=modes[index].height;
+    return 1;
+}
+extern "C" void dxvkAndroidGetCurrentMode(uint32_t* width,uint32_t* height){
+    std::lock_guard<std::mutex> guard(windowMutex);
+    if(width)*width=renderWidth?renderWidth:screenWidth;
+    if(height)*height=renderHeight?renderHeight:screenHeight;
 }
 extern "C" HWND dxvkAndroidGetWindowHandle(){std::lock_guard<std::mutex> guard(windowMutex);return currentHandle;}
 extern "C" void dxvkAndroidSetWindow(ANativeWindow* window){
@@ -110,20 +147,14 @@ HMONITOR getDefaultMonitor(){return monitor();}
 HMONITOR enumMonitors(uint32_t index){return index?nullptr:monitor();}
 bool getDisplayName(HMONITOR handle,WCHAR (&name)[32]){if(handle!=monitor())return false;const wchar_t display[]=L"\\\\.\\DISPLAY1";std::fill(std::begin(name),std::end(name),0);std::copy(std::begin(display),std::end(display),name);return true;}
 bool getDesktopCoordinates(HMONITOR handle,RECT* rect){if(handle!=monitor()||!rect)return false;std::lock_guard<std::mutex> guard(windowMutex);*rect={0,0,static_cast<LONG>(screenWidth),static_cast<LONG>(screenHeight)};return true;}
-bool getCurrentDisplayMode(HMONITOR handle,WsiMode* mode){if(handle!=monitor()||!mode)return false;std::lock_guard<std::mutex> guard(windowMutex);*mode={screenWidth,screenHeight,{60,1},32,false};return true;}
+bool getCurrentDisplayMode(HMONITOR handle,WsiMode* mode){if(handle!=monitor()||!mode)return false;std::lock_guard<std::mutex> guard(windowMutex);uint32_t w=renderWidth?renderWidth:screenWidth,h=renderHeight?renderHeight:screenHeight;*mode={w,h,{60,1},32,false};return true;}
 bool getDesktopDisplayMode(HMONITOR handle,WsiMode* mode){return getCurrentDisplayMode(handle,mode);}
 bool getDisplayMode(HMONITOR handle,uint32_t index,WsiMode* mode){
     if(handle!=monitor()||!mode)return false;
     std::lock_guard<std::mutex> guard(windowMutex);
-    if(!renderWidth||!renderHeight){
-        static constexpr AndroidRenderMode pcModes[]={{640,480},{800,600},{1024,768},{1280,960},{1280,1024},{1600,1200}};
-        if(index>6)return false;
-        auto selected=index==6?AndroidRenderMode{screenWidth,screenHeight}:pcModes[index];
-        *mode={selected.width,selected.height,{60,1},32,false};return true;
-    }
-    if(index>=6)return false;
-    auto sizes=androidRenderModes(screenWidth,screenHeight,renderWidth?renderWidth:screenWidth,renderHeight?renderHeight:screenHeight);
-    *mode={sizes[index].width,sizes[index].height,{60,1},32,false};return true;
+    auto modes=androidDisplayModes(screenWidth,screenHeight,preferredWidth,preferredHeight);
+    if(index>=modes.size())return false;
+    *mode={modes[index].width,modes[index].height,{60,1},32,false};return true;
 }
 void getWindowSize(HWND window,uint32_t* width,uint32_t* height){std::lock_guard<std::mutex> guard(windowMutex);bool valid=currentWindow&&window==currentHandle;if(width)*width=valid?(bufferWidth?bufferWidth:screenWidth):0;if(height)*height=valid?(bufferHeight?bufferHeight:screenHeight):0;}
 void resizeWindow(HWND window,DxvkWindowState*,uint32_t width,uint32_t height){std::lock_guard<std::mutex> guard(windowMutex);
@@ -135,7 +166,11 @@ if(currentWindow&&window==currentHandle&&ANativeWindow_setBuffersGeometry(curren
 }
 bool isWindow(HWND window){std::lock_guard<std::mutex> guard(windowMutex);return currentWindow&&window==currentHandle;}
 HMONITOR getWindowMonitor(HWND window){return isWindow(window)?monitor():nullptr;}
-bool setWindowMode(HMONITOR handle,HWND window,const WsiMode*,bool){return handle==monitor()&&isWindow(window);}
+bool setWindowMode(HMONITOR handle,HWND window,const WsiMode* mode,bool){
+    if(handle!=monitor()||!isWindow(window))return false;
+    if(mode&&mode->width&&mode->height)dxvkAndroidSetRenderSize(mode->width,mode->height);
+    return true;
+}
 bool enterFullscreenMode(HMONITOR handle,HWND window,DxvkWindowState*,bool){return handle==monitor()&&isWindow(window);}
 bool leaveFullscreenMode(HWND window,DxvkWindowState*){return isWindow(window);}
 bool restoreDisplayMode(HMONITOR handle){return handle==monitor();}

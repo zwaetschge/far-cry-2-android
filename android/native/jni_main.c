@@ -138,15 +138,24 @@ void ac_d3d9_set_window(void *window, int available); /* gfx/d3d9/d3d9_glue.cpp 
 uint32_t tm_gfx_present_count(void);                /* gfx/d3d9/d3d9_glue.cpp */
 void tm_user32_set_screen(int w, int h);
 void tm_user32_set_fill(int on);
+extern void dxvkAndroidSetPreferredSize(uint32_t width, uint32_t height);
 
 JNIEXPORT void JNICALL Java_ch_plum_fc2recomp_MainActivity_nativeSetSurface(JNIEnv *env, jclass c, jobject surface) {
     (void)c;
     ANativeWindow *w = surface ? ANativeWindow_fromSurface(env, surface) : NULL;
     if (w) {
         int ww = ANativeWindow_getWidth(w), hh = ANativeWindow_getHeight(w);
-        tm_user32_set_screen(ww, hh);
+        int effW = ww, effH = hh;
+        const char *resEnv = getenv("AC_RENDER_RES");
+        if (resEnv && *resEnv) {
+            unsigned rw = 0, rh = 0;
+            if (sscanf(resEnv, "%ux%u", &rw, &rh) == 2 && rw >= 640 && rh >= 360) {
+                effW = (int)rw; effH = (int)rh;
+            }
+        }
+        tm_user32_set_screen(effW, effH);
         tm_user32_set_fill(1);          /* the game window is the whole surface */
-        __android_log_print(ANDROID_LOG_INFO, "FC2Recomp", "surface %dx%d", ww, hh);
+        __android_log_print(ANDROID_LOG_INFO, "FC2Recomp", "surface %dx%d (effective %dx%d)", ww, hh, effW, effH);
         /* Ask for a steady 60 Hz (TM_REFRESH_HZ to change, 0 = leave it to the system):
          * in motion the game renders 60-75 frames per second on this class of device,
          * which a 120 Hz mode would show with uneven pacing. API 30+, looked up at run time. */
@@ -156,7 +165,14 @@ JNIEXPORT void JNICALL Java_ch_plum_fc2recomp_MainActivity_nativeSetSurface(JNIE
         if (set_rate && rate > 0) set_rate(w, rate, 0 /* ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT */);
     }
     ac_d3d9_set_window(w, w != NULL);               /* the DXVK window glue takes its own reference */
-    if (w) ANativeWindow_release(w);
+    if (w) {
+        const char *resEnv = getenv("AC_RENDER_RES");
+        unsigned rw = 0, rh = 0;
+        if (resEnv && sscanf(resEnv, "%ux%u", &rw, &rh) == 2 && rw >= 640 && rh >= 360) {
+            dxvkAndroidSetPreferredSize(rw, rh);
+        }
+        ANativeWindow_release(w);
+    }
 }
 
 JNIEXPORT jint JNICALL Java_ch_plum_fc2recomp_MainActivity_nativePresentCount(JNIEnv *env, jclass c) {
