@@ -32,7 +32,7 @@
     <string name="setting_line">"%1$s:  %2$s"</string>
     <string name="set_lang">"Sprache"</string>
     <string name="set_res">"Auflösung"</string>
-    <string name="set_res_vals">"720p (1280×720 · ausgewogen)|540p (960×540 · Mali / schnell)|900p (1600×900)|1080p (1920×1080 · scharf)|Natives Display|Im Spiel (eigen)"</string>
+    <string name="set_res_vals">"720p (1280×720 · ausgewogen)|600p (1066×600 · Mali / schnell)|900p (1600×900)|1080p (1920×1080 · scharf)|Natives Display|Im Spiel (eigen)"</string>
     <string name="set_fps">"Bildrate"</string>
     <string name="set_fps_vals">"60 fps (empfohlen)|30 fps (stromsparend)"</string>
     <string name="set_touch">"Touch-Steuerung"</string>

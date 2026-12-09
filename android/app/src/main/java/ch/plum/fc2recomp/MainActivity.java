@@ -587,7 +587,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
 
     private String resolveRenderRes(String pref) {
         if (pref == null || pref.isEmpty() || "ingame".equals(pref)) return "";
-        if ("540".equals(pref)) return "960x540";
+        if ("600".equals(pref) || "540".equals(pref)) return "1066x600";
         if ("720".equals(pref)) return "1280x720";
         if ("900".equals(pref)) return "1600x900";
         if ("1080".equals(pref)) return "1920x1080";

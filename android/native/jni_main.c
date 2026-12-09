@@ -167,6 +167,13 @@ JNIEXPORT void JNICALL Java_ch_plum_fc2recomp_MainActivity_nativeStart(JNIEnv *e
         const char *resEnv = getenv("AC_RENDER_RES");
         unsigned rw = 0, rh = 0;
         if (resEnv && sscanf(resEnv, "%ux%u", &rw, &rh) == 2 && rw >= 640 && rh >= 360) {
+            /* Far Cry 2's Dunia engine rejects display modes smaller than 800x600. */
+            if (rw < 800 || rh < 600) {
+                __android_log_print(ANDROID_LOG_WARN, "FC2Recomp",
+                    "AC_RENDER_RES %ux%u below Dunia 800x600 minimum, clamping to 1066x600", rw, rh);
+                rw = 1066; rh = 600;
+                setenv("AC_RENDER_RES", "1066x600", 1);
+            }
             tm_user32_set_screen((int)rw, (int)rh);
             dxvkAndroidSetPreferredSize(rw, rh);
             sync_gamer_profile_res(g_paths[2], rw, rh);
@@ -241,6 +248,7 @@ JNIEXPORT void JNICALL Java_ch_plum_fc2recomp_MainActivity_nativeSetSurface(JNIE
         if (resEnv && *resEnv) {
             unsigned rw = 0, rh = 0;
             if (sscanf(resEnv, "%ux%u", &rw, &rh) == 2 && rw >= 640 && rh >= 360) {
+                if (rw < 800 || rh < 600) { rw = 1066; rh = 600; }
                 effW = (int)rw; effH = (int)rh;
             }
         }
@@ -260,6 +268,7 @@ JNIEXPORT void JNICALL Java_ch_plum_fc2recomp_MainActivity_nativeSetSurface(JNIE
         const char *resEnv = getenv("AC_RENDER_RES");
         unsigned rw = 0, rh = 0;
         if (resEnv && sscanf(resEnv, "%ux%u", &rw, &rh) == 2 && rw >= 640 && rh >= 360) {
+            if (rw < 800 || rh < 600) { rw = 1066; rh = 600; }
             dxvkAndroidSetPreferredSize(rw, rh);
         }
         ANativeWindow_release(w);

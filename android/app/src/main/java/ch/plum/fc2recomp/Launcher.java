@@ -228,7 +228,7 @@ final class Launcher {
     static final int[] SETTING_LABELS = { R.string.set_lang, R.string.set_res, R.string.set_driver, R.string.set_fps, R.string.set_touch, R.string.set_log };
     static final String[] SETTING_VALS = {
             "English|German|French|Italian|Spanish",
-            "720|540|900|1080|native|ingame",
+            "720|600|900|1080|native|ingame",
             "auto|turnip|system|custom",
             "60|30",
             "auto|on|off",
@@ -240,7 +240,11 @@ final class Launcher {
     static String get(SharedPreferences p, String key) {
         if (key.equals("lang") && !p.contains("lang")) return S.defaultLang();
         for (int i = 0; i < SETTING_KEYS.length; i++)
-            if (SETTING_KEYS[i].equals(key)) return p.getString(key, SETTING_VALS[i].split("\\|")[0]);
+            if (SETTING_KEYS[i].equals(key)) {
+                String v = p.getString(key, SETTING_VALS[i].split("\\|")[0]);
+                if (key.equals("res") && "540".equals(v)) return "600";
+                return v;
+            }
         return "";
     }
 
