@@ -49,8 +49,9 @@ extern "C" void dxvkAndroidSetPreferredSize(uint32_t width,uint32_t height){
         renderWidth=width;renderHeight=height;
 #ifdef __ANDROID__
         if(currentWindow){
-            uint32_t bw=(width<screenWidth||height<screenHeight)?width:screenWidth;
-            uint32_t bh=(width<screenWidth||height<screenHeight)?height:screenHeight;
+            bool subNative=(width<=screenWidth&&height<=screenHeight&&(width<screenWidth||height<screenHeight));
+            uint32_t bw=subNative?width:screenWidth;
+            uint32_t bh=subNative?height:screenHeight;
             if((bw!=bufferWidth||bh!=bufferHeight)&&ANativeWindow_setBuffersGeometry(currentWindow,bw,bh,0)==0){
                 bufferWidth=bw;bufferHeight=bh;
             }
@@ -64,8 +65,9 @@ extern "C" void dxvkAndroidSetRenderSize(uint32_t width,uint32_t height){
     renderWidth=width;renderHeight=height;
 #ifdef __ANDROID__
     if(currentWindow){
-        uint32_t bw=(width<screenWidth||height<screenHeight)?width:screenWidth;
-        uint32_t bh=(width<screenWidth||height<screenHeight)?height:screenHeight;
+        bool subNative=(width<=screenWidth&&height<=screenHeight&&(width<screenWidth||height<screenHeight));
+        uint32_t bw=subNative?width:screenWidth;
+        uint32_t bh=subNative?height:screenHeight;
         if((bw!=bufferWidth||bh!=bufferHeight)&&ANativeWindow_setBuffersGeometry(currentWindow,bw,bh,0)==0){
             bufferWidth=bw;bufferHeight=bh;
         }
@@ -98,7 +100,7 @@ extern "C" void dxvkAndroidSetWindow(ANativeWindow* window){
     // Below native resolution, present at the render size and let the Android
     // compositor scale the surface: the swap chain blit no longer writes a
     // full-screen image every frame (Adreno 610: 2.5 MB per frame at 2340x1080).
-    if(window&&renderWidth&&renderHeight&&renderWidth<screenWidth&&renderHeight<screenHeight&&
+    if(window&&renderWidth&&renderHeight&&renderWidth<=screenWidth&&renderHeight<=screenHeight&&(renderWidth<screenWidth||renderHeight<screenHeight)&&
        ANativeWindow_setBuffersGeometry(window,renderWidth,renderHeight,0)==0){bufferWidth=renderWidth;bufferHeight=renderHeight;}
     currentHandle=window?reinterpret_cast<HWND>(++windowGeneration):nullptr;
 #else

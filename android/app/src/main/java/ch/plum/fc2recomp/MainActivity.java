@@ -626,7 +626,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         if (!envs.contains(";AC_RENDER_RES=")) {
             String resPref = Launcher.get(prefs, "res");
             String resVal = resolveRenderRes(resPref);
-            if (resVal != null && !resVal.isEmpty()) nativeSetEnv("AC_RENDER_RES", resVal);
+            nativeSetEnv("AC_RENDER_RES", resVal != null ? resVal : "");
         }
         String drvMode = Launcher.get(prefs, "driver");
         if (!envs.contains(";AC_VK_DRIVER=")) nativeSetEnv("AC_VK_DRIVER", drvMode);

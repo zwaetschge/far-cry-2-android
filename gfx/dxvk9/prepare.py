@@ -360,4 +360,156 @@ replace("src/d3d9/d3d9_device.cpp",
         '          bindCount, bindList.data());\n'
         '        ctx->setSpecConstant(VK_PIPELINE_BIND_POINT_GRAPHICS, D3D9SpecConstantId::VertexInputScaledMask, scaledMask);\n'
         '      });')
+# ARM Mali (Issue #5, e.g. Mali-G57 MC2 r26 / Vulkan 1.1):
+# 1. Backport DXVK 2.x strict D3D9 float emulation (0 * inf/NaN = 0 in Mul/Mad/Dp3/Dp4
+#    plus clamping Rcp(-0.0) to -FLT_MAX), enabled automatically on ARM Mali GPUs or via
+#    `d3d9.floatEmulation = Strict`. Prevents Dunia distance-fog / scattering NaNs.
+# 2. Default `d3d9.supportDFFormats = False` on ARM Mali so Dunia uses its standard
+#    non-DF24 depth/fog path instead of sampling D24S8 via DF24 on Mali r26 drivers.
+replace("src/d3d9/d3d9_options.h",
+        "    /// D3D9 Floating Point Emulation (anything * 0 = 0)\n"
+        "    bool d3d9FloatEmulation;\n",
+        "    /// D3D9 Floating Point Emulation (anything * 0 = 0)\n"
+        "    bool d3d9FloatEmulation;\n\n"
+        "    /// Strict D3D9 Floating Point Emulation (0 * inf/NaN = 0 in Mul/Mad/Dp3/Dp4)\n"
+        "    bool d3d9StrictFloatEmulation;\n")
+replace("src/d3d9/d3d9_options.cpp",
+        '    this->supportDFFormats              = config.getOption<bool>        ("d3d9.supportDFFormats",              true);\n',
+        '    const bool isMali = adapter != nullptr\n'
+        '      && (adapter->deviceProperties().vendorID == 0x13b5\n'
+        '          || std::string(adapter->deviceProperties().deviceName).find("Mali") != std::string::npos);\n'
+        '    this->supportDFFormats              = config.getOption<bool>        ("d3d9.supportDFFormats",              !isMali);\n')
+replace("src/d3d9/d3d9_options.cpp",
+        '    this->d3d9FloatEmulation = config::FloatEmulationByDefault; // <-- Future Extension?\n'
+        '    applyTristate(this->d3d9FloatEmulation, config.getOption<Tristate>("d3d9.floatEmulation", Tristate::Auto));\n',
+        '    std::string floatEmulStr = config.getOption<std::string>("d3d9.floatEmulation", "");\n'
+        '    for (auto& ch : floatEmulStr)\n'
+        '      if (ch >= \'A\' && ch <= \'Z\') ch = char(ch - \'A\' + \'a\');\n'
+        '    if (floatEmulStr == "strict") {\n'
+        '      this->d3d9FloatEmulation = true;\n'
+        '      this->d3d9StrictFloatEmulation = true;\n'
+        '    } else {\n'
+        '      this->d3d9FloatEmulation = config::FloatEmulationByDefault; // <-- Future Extension?\n'
+        '      applyTristate(this->d3d9FloatEmulation, config.getOption<Tristate>("d3d9.floatEmulation", Tristate::Auto));\n'
+        '      this->d3d9StrictFloatEmulation = isMali && this->d3d9FloatEmulation;\n'
+        '    }\n'
+        '    if (isMali) {\n'
+        '      Logger::info(str::format("D3D9: Mali GPU detected (",\n'
+        '        adapter->deviceProperties().deviceName,\n'
+        '        ") - strictFloatEmulation=", this->d3d9StrictFloatEmulation ? "true" : "false",\n'
+        '        ", supportDFFormats=", this->supportDFFormats ? "true" : "false"));\n'
+        '    }\n')
+replace("src/dxso/dxso_options.h",
+        "    bool d3d9FloatEmulation;\n",
+        "    bool d3d9FloatEmulation;\n"
+        "    bool d3d9StrictFloatEmulation = false;\n")
+replace("src/dxso/dxso_options.cpp",
+        "    d3d9FloatEmulation   = options.d3d9FloatEmulation;\n",
+        "    d3d9FloatEmulation       = options.d3d9FloatEmulation;\n"
+        "    d3d9StrictFloatEmulation = options.d3d9StrictFloatEmulation;\n")
+replace("src/dxso/dxso_compiler.h",
+        "    DxsoRegisterValue emitDot(\n",
+        "    uint32_t emitStrictMul(\n"
+        "            uint32_t                vecTypeId,\n"
+        "            uint32_t                ccount,\n"
+        "            uint32_t                a,\n"
+        "            uint32_t                b);\n\n"
+        "    DxsoRegisterValue emitDot(\n")
+replace("src/dxso/dxso_compiler.cpp",
+        "  DxsoRegisterValue DxsoCompiler::emitDot(\n"
+        "            DxsoRegisterValue       a,\n"
+        "            DxsoRegisterValue       b) {\n"
+        "    DxsoRegisterValue dot;\n"
+        "    dot.type        = a.type;\n"
+        "    dot.type.ccount = 1;\n\n"
+        "    dot.id = m_module.opDot(getVectorTypeId(dot.type), a.id, b.id);\n\n"
+        "    return dot;\n"
+        "  }\n",
+        "  uint32_t DxsoCompiler::emitStrictMul(\n"
+        "            uint32_t                vecTypeId,\n"
+        "            uint32_t                ccount,\n"
+        "            uint32_t                a,\n"
+        "            uint32_t                b) {\n"
+        "    uint32_t prod       = m_module.opFMul(vecTypeId, a, b);\n"
+        "    uint32_t zero       = m_module.constfReplicant(0.0f, ccount);\n"
+        "    uint32_t boolTypeId = getVectorTypeId({ DxsoScalarType::Bool, ccount });\n"
+        "    uint32_t aZero      = m_module.opFOrdEqual(boolTypeId, a, zero);\n"
+        "    uint32_t bZero      = m_module.opFOrdEqual(boolTypeId, b, zero);\n"
+        "    uint32_t eitherZero = m_module.opLogicalOr(boolTypeId, aZero, bZero);\n"
+        "    return m_module.opSelect(vecTypeId, eitherZero, zero, prod);\n"
+        "  }\n\n"
+        "  DxsoRegisterValue DxsoCompiler::emitDot(\n"
+        "            DxsoRegisterValue       a,\n"
+        "            DxsoRegisterValue       b) {\n"
+        "    DxsoRegisterValue dot;\n"
+        "    dot.type        = a.type;\n"
+        "    dot.type.ccount = 1;\n\n"
+        "    if (m_moduleInfo.options.d3d9StrictFloatEmulation && a.type.ccount > 1) {\n"
+        "      uint32_t prod     = emitStrictMul(getVectorTypeId(a.type), a.type.ccount, a.id, b.id);\n"
+        "      uint32_t scalarId = getVectorTypeId(dot.type);\n"
+        "      uint32_t idx0     = 0;\n"
+        "      uint32_t sum      = m_module.opCompositeExtract(scalarId, prod, 1, &idx0);\n"
+        "      for (uint32_t i = 1; i < a.type.ccount; i++) {\n"
+        "        uint32_t comp = m_module.opCompositeExtract(scalarId, prod, 1, &i);\n"
+        "        sum = m_module.opFAdd(scalarId, sum, comp);\n"
+        "      }\n"
+        "      dot.id = sum;\n"
+        "    } else {\n"
+        "      dot.id = m_module.opDot(getVectorTypeId(dot.type), a.id, b.id);\n"
+        "    }\n\n"
+        "    return dot;\n"
+        "  }\n")
+replace("src/dxso/dxso_compiler.cpp",
+        "      case DxsoOpcode::Mad:\n"
+        "        if (!m_moduleInfo.options.longMad) {\n",
+        "      case DxsoOpcode::Mad:\n"
+        "        if (m_moduleInfo.options.d3d9StrictFloatEmulation) {\n"
+        "          result.id = emitStrictMul(typeId, result.type.ccount,\n"
+        "            emitRegisterLoad(src[0], mask).id,\n"
+        "            emitRegisterLoad(src[1], mask).id);\n"
+        "          result.id = m_module.opFAdd(typeId,\n"
+        "            result.id,\n"
+        "            emitRegisterLoad(src[2], mask).id);\n"
+        "        }\n"
+        "        else if (!m_moduleInfo.options.longMad) {\n")
+replace("src/dxso/dxso_compiler.cpp",
+        "      case DxsoOpcode::Mul:\n"
+        "        result.id = m_module.opFMul(typeId,\n"
+        "          emitRegisterLoad(src[0], mask).id,\n"
+        "          emitRegisterLoad(src[1], mask).id);\n"
+        "        break;\n",
+        "      case DxsoOpcode::Mul:\n"
+        "        if (m_moduleInfo.options.d3d9StrictFloatEmulation) {\n"
+        "          result.id = emitStrictMul(typeId, result.type.ccount,\n"
+        "            emitRegisterLoad(src[0], mask).id,\n"
+        "            emitRegisterLoad(src[1], mask).id);\n"
+        "        } else {\n"
+        "          result.id = m_module.opFMul(typeId,\n"
+        "            emitRegisterLoad(src[0], mask).id,\n"
+        "            emitRegisterLoad(src[1], mask).id);\n"
+        "        }\n"
+        "        break;\n")
+replace("src/dxso/dxso_compiler.cpp",
+        "      case DxsoOpcode::Rcp:\n"
+        "        result.id = m_module.opFDiv(typeId,\n"
+        "          m_module.constfReplicant(1.0f, result.type.ccount),\n"
+        "          emitRegisterLoad(src[0], mask).id);\n\n"
+        "        if (m_moduleInfo.options.d3d9FloatEmulation) {\n"
+        "          result.id = m_module.opNMin(typeId, result.id,\n"
+        "            m_module.constfReplicant(FLT_MAX, result.type.ccount));\n"
+        "        }\n"
+        "        break;\n",
+        "      case DxsoOpcode::Rcp:\n"
+        "        result.id = m_module.opFDiv(typeId,\n"
+        "          m_module.constfReplicant(1.0f, result.type.ccount),\n"
+        "          emitRegisterLoad(src[0], mask).id);\n\n"
+        "        if (m_moduleInfo.options.d3d9FloatEmulation) {\n"
+        "          result.id = m_module.opNMin(typeId, result.id,\n"
+        "            m_module.constfReplicant(FLT_MAX, result.type.ccount));\n"
+        "          if (m_moduleInfo.options.d3d9StrictFloatEmulation) {\n"
+        "            result.id = m_module.opNMax(typeId, result.id,\n"
+        "              m_module.constfReplicant(-FLT_MAX, result.type.ccount));\n"
+        "          }\n"
+        "        }\n"
+        "        break;\n")
 (args.output / "ANDROID_PREPARE_SHA256").write_text(hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest() + "\n", encoding="ascii")
