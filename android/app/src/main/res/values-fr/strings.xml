@@ -25,6 +25,8 @@
     <string name="set_fps_vals">"60 fps (recommandé)|30 fps (économie d\'énergie)"</string>
     <string name="set_touch">"Commandes tactiles"</string>
     <string name="set_touch_vals">"automatique (sans manette)|toujours|désactivées"</string>
+    <string name="set_tap_click">"Toucher l\'écran = Clic gauche"</string>
+    <string name="set_tap_click_vals">"activé (menus)|désactivé (boutons uniquement)"</string>
     <string name="set_log">"Journal au démarrage"</string>
     <string name="set_log_vals">"désactivé|afficher"</string>
     <string name="set_driver">"Pilote Vulkan"</string>

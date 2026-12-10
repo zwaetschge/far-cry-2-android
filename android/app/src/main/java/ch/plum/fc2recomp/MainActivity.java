@@ -819,6 +819,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
     }
     /** Shows the touch pad per user toggle or setting ("auto": only without a physical controller). */
     void updateTouchPad() {
+        touchPad.setTapClickEnabled(!"0".equals(Launcher.get(prefs, "tap_click")));
         String mode = Launcher.get(prefs, "touch");
         boolean show = started && (touchOverlayOverride
                 ? touchOverlayUserState

@@ -39,6 +39,8 @@
     <string name="set_fps_vals">"60 fps (recommended)|30 fps (battery saver)"</string>
     <string name="set_touch">"Touch controls"</string>
     <string name="set_touch_vals">"automatic (without controller)|always|off"</string>
+    <string name="set_tap_click">"Screen tap = Left-click"</string>
+    <string name="set_tap_click_vals">"on (menus · cooldown in gameplay)|off (buttons only)"</string>
     <string name="set_log">"Log at startup"</string>
     <string name="set_log_vals">"off|show"</string>
     <string name="set_driver">"Vulkan driver"</string>

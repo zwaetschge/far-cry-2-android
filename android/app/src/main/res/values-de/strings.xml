@@ -37,6 +37,8 @@
     <string name="set_fps_vals">"60 fps (empfohlen)|30 fps (stromsparend)"</string>
     <string name="set_touch">"Touch-Steuerung"</string>
     <string name="set_touch_vals">"automatisch (ohne Controller)|immer|aus"</string>
+    <string name="set_tap_click">"Tippen = Linksklick"</string>
+    <string name="set_tap_click_vals">"an (Menüs · Pause im Spiel)|aus (nur Buttons)"</string>
     <string name="set_log">"Protokoll beim Start"</string>
     <string name="set_log_vals">"aus|anzeigen"</string>
     <string name="set_driver">"Vulkan-Treiber"</string>

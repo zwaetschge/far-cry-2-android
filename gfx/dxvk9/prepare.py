@@ -749,12 +749,13 @@ replace("src/dxso/dxso_compiler.cpp",
         "          }\n"
         "        }\n"
         "        break;\n")
-# Disable D3D9 Alpha-to-Coverage (ATOC) hack on Android (Issue #2):
-# When Far Cry 2 runs with 2X/4X MSAA, Dunia switches tree foliage & distant tree
-# billboards to ATOC, and DXVK 1.9.2b disables standard AlphaTest (!IsAlphaToCoverageEnabled())
-# even on non-MSAA / mobile passes where Vulkan alphaToCoverage doesn't discard alpha=0,
-# turning every tree canopy into opaque solid green square cards. Advertising ATOC as
-# unavailable keeps crisp AlphaTest cutout foliage even with 4X MSAA enabled.
+# Emulate D3D9 Alpha-to-Coverage (ATOC / AMD A2M1) via fragment AlphaTest on Android (Issues #2 & #10):
+# When Far Cry 2 runs with 2X/4X MSAA, Dunia switches tree foliage & distant tree billboards to
+# ATOC (NVIDIA D3DRS_ADAPTIVETESS_Y=ATOC or AMD D3DRS_POINTSIZE=A2M1) and turns OFF standard
+# D3DRS_ALPHATESTENABLE. Disabling ATOC alone left neither ATOC nor AlphaTest active, turning
+# every tree canopy into opaque solid green "paper" cards. Advertising ATOC as unavailable AND
+# converting any A2M1/ATOC draw into AlphaTest (GREATEREQUAL 0.5 when ALPHATESTENABLE==0)
+# guarantees crisp transparent foliage even with 2X/4X MSAA enabled.
 replace("src/d3d9/d3d9_adapter.cpp",
         "    if (CheckFormat == D3D9Format::ATOC && surface)\n"
         "      return D3D_OK;\n",
@@ -767,5 +768,76 @@ replace("src/d3d9/d3d9_device.h",
         "    }\n",
         "    inline bool IsAlphaToCoverageEnabled() {\n"
         "      return false;\n"
+        "    }\n\n"
+        "    inline bool IsEmulatedATOC() {\n"
+        "      return (m_amdATOC || m_nvATOC) && m_state.renderStates[D3DRS_ALPHATESTENABLE] == 0;\n"
         "    }\n")
+replace("src/d3d9/d3d9_device.h",
+        "    inline bool IsAlphaTestEnabled() {\n"
+        "      return m_state.renderStates[D3DRS_ALPHATESTENABLE] && !IsAlphaToCoverageEnabled();\n"
+        "    }\n",
+        "    inline bool IsAlphaTestEnabled() {\n"
+        "      return (m_state.renderStates[D3DRS_ALPHATESTENABLE] != 0) || m_amdATOC || m_nvATOC;\n"
+        "    }\n")
+replace("src/d3d9/d3d9_device.cpp",
+        "          if (oldAlphaTest != newAlphaTest)\n"
+        "            m_flags.set(D3D9DeviceFlag::DirtyAlphaTestState);\n\n"
+        "          return D3D_OK;\n"
+        "        }\n\n"
+        "        // RESZ",
+        "          if (oldAlphaTest != newAlphaTest)\n"
+        "            m_flags.set(D3D9DeviceFlag::DirtyAlphaTestState);\n"
+        "          UpdatePushConstant<D3D9RenderStateItem::AlphaRef>();\n\n"
+        "          return D3D_OK;\n"
+        "        }\n\n"
+        "        // RESZ")
+replace("src/d3d9/d3d9_device.cpp",
+        "          if (oldAlphaTest != newAlphaTest)\n"
+        "            m_flags.set(D3D9DeviceFlag::DirtyAlphaTestState);\n\n"
+        "          return D3D_OK;\n"
+        "        }\n\n"
+        "        if (unlikely(Value == uint32_t(D3D9Format::COPM))) {",
+        "          if (oldAlphaTest != newAlphaTest)\n"
+        "            m_flags.set(D3D9DeviceFlag::DirtyAlphaTestState);\n"
+        "          UpdatePushConstant<D3D9RenderStateItem::AlphaRef>();\n\n"
+        "          return D3D_OK;\n"
+        "        }\n\n"
+        "        if (unlikely(Value == uint32_t(D3D9Format::COPM))) {")
+replace("src/d3d9/d3d9_device.cpp",
+        "        case D3DRS_ALPHATESTENABLE: {\n"
+        "          bool newATOC = IsAlphaToCoverageEnabled();\n"
+        "          bool newAlphaTest = IsAlphaTestEnabled();\n\n"
+        "          if (oldATOC != newATOC)\n"
+        "            m_flags.set(D3D9DeviceFlag::DirtyMultiSampleState);\n\n"
+        "          if (oldAlphaTest != newAlphaTest)\n"
+        "            m_flags.set(D3D9DeviceFlag::DirtyAlphaTestState);\n\n"
+        "          break;\n"
+        "        }\n",
+        "        case D3DRS_ALPHATESTENABLE: {\n"
+        "          bool newATOC = IsAlphaToCoverageEnabled();\n"
+        "          bool newAlphaTest = IsAlphaTestEnabled();\n\n"
+        "          if (oldATOC != newATOC)\n"
+        "            m_flags.set(D3D9DeviceFlag::DirtyMultiSampleState);\n\n"
+        "          if (oldAlphaTest != newAlphaTest || m_amdATOC || m_nvATOC)\n"
+        "            m_flags.set(D3D9DeviceFlag::DirtyAlphaTestState);\n"
+        "          if (m_amdATOC || m_nvATOC)\n"
+        "            UpdatePushConstant<D3D9RenderStateItem::AlphaRef>();\n\n"
+        "          break;\n"
+        "        }\n")
+replace("src/d3d9/d3d9_device.cpp",
+        "    if constexpr (Item == D3D9RenderStateItem::AlphaRef) {\n"
+        "      float alpha = float(rs[D3DRS_ALPHAREF] & 0xFF) / 255.0f;\n"
+        "      UpdatePushConstant<offsetof(D3D9RenderStateInfo, alphaRef), sizeof(float)>(&alpha);\n"
+        "    }\n",
+        "    if constexpr (Item == D3D9RenderStateItem::AlphaRef) {\n"
+        "      float alpha = IsEmulatedATOC() ? 0.5f : (float(rs[D3DRS_ALPHAREF] & 0xFF) / 255.0f);\n"
+        "      UpdatePushConstant<offsetof(D3D9RenderStateInfo, alphaRef), sizeof(float)>(&alpha);\n"
+        "    }\n")
+replace("src/d3d9/d3d9_device.cpp",
+        "    VkCompareOp alphaOp = IsAlphaTestEnabled()\n"
+        "      ? DecodeCompareOp(D3DCMPFUNC(rs[D3DRS_ALPHAFUNC]))\n"
+        "      : VK_COMPARE_OP_ALWAYS;\n",
+        "    VkCompareOp alphaOp = rs[D3DRS_ALPHATESTENABLE]\n"
+        "      ? DecodeCompareOp(D3DCMPFUNC(rs[D3DRS_ALPHAFUNC]))\n"
+        "      : (IsEmulatedATOC() ? VK_COMPARE_OP_GREATER_OR_EQUAL : VK_COMPARE_OP_ALWAYS);\n")
 (args.output / "ANDROID_PREPARE_SHA256").write_text(hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest() + "\n", encoding="ascii")

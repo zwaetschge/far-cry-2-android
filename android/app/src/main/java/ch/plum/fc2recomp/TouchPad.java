@@ -78,8 +78,13 @@ public class TouchPad extends View {
     private int pendingPointer = -1;
     private float pendingX0, pendingY0;
     private long pendingDownAt;
+    // Suppress accidental free-screen left-click shooting right after gameplay stick/cam/button input
+    private boolean tapClickEnabled = true;
+    private long lastActionAt = 0;
     // Optional drag-to-aim while holding FIRE (RT) or AIM (LT)
     private int fireAimPointer = -1;
+
+    void setTapClickEnabled(boolean enabled) { tapClickEnabled = enabled; }
     private float fireAimX, fireAimY;
     private long fireAimLast;
 
@@ -123,6 +128,7 @@ public class TouchPad extends View {
                 Btn b = hit(x, y);
                 if (b != null && b.pointer < 0) {
                     b.pointer = id;
+                    lastActionAt = e.getEventTime();
                     // Allow drag-to-aim while holding FIRE (RT) or AIM (LT) if camera isn't already held
                     if ((b.bit == RT || b.bit == LT) && camPointer < 0 && fireAimPointer < 0) {
                         fireAimPointer = id; fireAimX = x; fireAimY = y; fireAimLast = e.getEventTime();
@@ -159,16 +165,19 @@ public class TouchPad extends View {
                         }
                     } else if (pid == stickPointer) {
                         stickX = x; stickY = y;
+                        lastActionAt = e.getEventTime();
                     } else if (pid == camPointer) {
                         float dt = Math.max(6f, e.getEventTime() - camLast);
                         float vx = (x - camX) / dt, vy = (y - camY) / dt;   // px per ms
                         camDx = camDx * 0.45f + vx * 0.55f; camDy = camDy * 0.45f + vy * 0.55f;
                         camX = x; camY = y; camLast = e.getEventTime();
+                        lastActionAt = e.getEventTime();
                     } else if (pid == fireAimPointer && camPointer < 0) {
                         float dt = Math.max(6f, e.getEventTime() - fireAimLast);
                         float vx = (x - fireAimX) / dt, vy = (y - fireAimY) / dt;
                         camDx = camDx * 0.45f + vx * 0.55f; camDy = camDy * 0.45f + vy * 0.55f;
                         fireAimX = x; fireAimY = y; fireAimLast = e.getEventTime();
+                        lastActionAt = e.getEventTime();
                     }
                 }
                 break;
@@ -180,14 +189,15 @@ public class TouchPad extends View {
                 if (id == pendingPointer) {
                     pendingPointer = -1;
                     long held = e.getEventTime() - pendingDownAt;
-                    if (held <= 260 && getWidth() > 0 && getHeight() > 0) {
+                    boolean recentAction = (e.getEventTime() - lastActionAt) < 450;
+                    if (tapClickEnabled && !recentAction && held <= 260 && getWidth() > 0 && getHeight() > 0) {
                         listener.onTap(e.getX(idx) / getWidth(), e.getY(idx) / getHeight());
                     }
                 }
-                if (id == stickPointer) stickPointer = -1;
-                if (id == camPointer) { camPointer = -1; camDx = camDy = 0; }
-                if (id == fireAimPointer) { fireAimPointer = -1; if (camPointer < 0) { camDx = camDy = 0; } }
-                for (Btn b : btns) if (b.pointer == id) b.pointer = -1;
+                if (id == stickPointer) { stickPointer = -1; lastActionAt = e.getEventTime(); }
+                if (id == camPointer) { camPointer = -1; camDx = camDy = 0; lastActionAt = e.getEventTime(); }
+                if (id == fireAimPointer) { fireAimPointer = -1; if (camPointer < 0) { camDx = camDy = 0; } lastActionAt = e.getEventTime(); }
+                for (Btn b : btns) if (b.pointer == id) { b.pointer = -1; lastActionAt = e.getEventTime(); }
                 break;
         }
         report();

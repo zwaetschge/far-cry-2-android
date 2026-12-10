@@ -82,10 +82,11 @@ extern void acLoadCustomVulkanDriver(const char *tempDir);
 extern void tm_user32_set_screen(int w, int h);
 extern void dxvkAndroidSetPreferredSize(uint32_t width, uint32_t height);
 
-/* Patch ResolutionX="..." and ResolutionY="..." in Far Cry 2's GamerProfile.xml
- * before FarCry2.exe starts so Dunia sizes its internal 3D render targets and
- * in-game video menu to match the Launcher resolution (Issue #2). */
-static void sync_gamer_profile_res(const char *userDir, unsigned rw, unsigned rh) {
+/* Patch ResolutionX="..." / ResolutionY="..." (when rw/rh > 0) and always enforce
+ * AlphaToCoverage="0" in Far Cry 2's GamerProfile.xml before FarCry2.exe starts so
+ * Dunia sizes its internal 3D render targets to match the Launcher resolution and
+ * never renders opaque "paper" tree foliage cards under MSAA/ATOC (Issues #2 & #10). */
+static void sync_gamer_profile(const char *userDir, unsigned rw, unsigned rh) {
     char path[1200], tmpPath[1216];
     snprintf(path, sizeof path, "%s/Users/Player/Documents/My Games/Far Cry 2/GamerProfile.xml", userDir);
     FILE *f = fopen(path, "rb");
@@ -107,7 +108,7 @@ static void sync_gamer_profile_res(const char *userDir, unsigned rw, unsigned rh
     int changed = 0;
     const char *p = in;
     while (*p) {
-        if (strncmp(p, "ResolutionX=\"", 13) == 0 || strncmp(p, "ResolutionY=\"", 13) == 0) {
+        if (rw > 0 && rh > 0 && (strncmp(p, "ResolutionX=\"", 13) == 0 || strncmp(p, "ResolutionY=\"", 13) == 0)) {
             int isX = (p[10] == 'X');
             const char *q = p + 13;
             while (*q >= '0' && *q <= '9') q++;
@@ -124,6 +125,26 @@ static void sync_gamer_profile_res(const char *userDir, unsigned rw, unsigned rh
                     changed = 1;
                 memcpy(out + o, rep, (size_t)rlen);
                 o += (size_t)rlen;
+                p = q + 1;
+                continue;
+            }
+        }
+        if (strncmp(p, "AlphaToCoverage=\"", 17) == 0) {
+            const char *q = p + 17;
+            while (*q >= '0' && *q <= '9') q++;
+            if (*q == '"') {
+                const char *rep = "AlphaToCoverage=\"0\"";
+                size_t rlen = 19;
+                if (o + rlen + 2 >= outCap) {
+                    outCap = (o + rlen + 512) * 2;
+                    char *nb = (char *)realloc(out, outCap);
+                    if (!nb) { free(out); free(in); return; }
+                    out = nb;
+                }
+                if ((size_t)(q + 1 - p) != rlen || memcmp(p, rep, rlen) != 0)
+                    changed = 1;
+                memcpy(out + o, rep, rlen);
+                o += rlen;
                 p = q + 1;
                 continue;
             }
@@ -145,7 +166,7 @@ static void sync_gamer_profile_res(const char *userDir, unsigned rw, unsigned rh
             fclose(wf);
             if (nw == o && rename(tmpPath, path) == 0) {
                 __android_log_print(ANDROID_LOG_INFO, "FC2Recomp",
-                    "GamerProfile.xml synced to %ux%u", rw, rh);
+                    "GamerProfile.xml synced (res=%ux%u, AlphaToCoverage=0)", rw, rh);
             } else {
                 unlink(tmpPath);
             }
@@ -162,7 +183,7 @@ JNIEXPORT void JNICALL Java_ch_plum_fc2recomp_MainActivity_nativeStart(JNIEnv *e
     /* Apply AC_RENDER_RES here as well as in nativeSetSurface: surfaceChanged()
      * fires while the launcher is visible (before AC_RENDER_RES is set), so
      * preferred display mode, user32 metrics and GamerProfile.xml must be synced
-     * right before the game thread starts (Issue #2). */
+     * right before the game thread starts (Issues #2 & #10). */
     {
         const char *resEnv = getenv("AC_RENDER_RES");
         unsigned rw = 0, rh = 0;
@@ -176,11 +197,12 @@ JNIEXPORT void JNICALL Java_ch_plum_fc2recomp_MainActivity_nativeStart(JNIEnv *e
             }
             tm_user32_set_screen((int)rw, (int)rh);
             dxvkAndroidSetPreferredSize(rw, rh);
-            sync_gamer_profile_res(g_paths[2], rw, rh);
+            sync_gamer_profile(g_paths[2], rw, rh);
             __android_log_print(ANDROID_LOG_INFO, "FC2Recomp",
                 "render resolution applied at start: %ux%u", rw, rh);
         } else {
             dxvkAndroidSetPreferredSize(0, 0);
+            sync_gamer_profile(g_paths[2], 0, 0);
         }
     }
     acLoadCustomVulkanDriver(g_paths[3]);
