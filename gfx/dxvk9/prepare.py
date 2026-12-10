@@ -512,4 +512,23 @@ replace("src/dxso/dxso_compiler.cpp",
         "          }\n"
         "        }\n"
         "        break;\n")
+# Disable D3D9 Alpha-to-Coverage (ATOC) hack on Android (Issue #2):
+# When Far Cry 2 runs with 2X/4X MSAA, Dunia switches tree foliage & distant tree
+# billboards to ATOC, and DXVK 1.9.2b disables standard AlphaTest (!IsAlphaToCoverageEnabled())
+# even on non-MSAA / mobile passes where Vulkan alphaToCoverage doesn't discard alpha=0,
+# turning every tree canopy into opaque solid green square cards. Advertising ATOC as
+# unavailable keeps crisp AlphaTest cutout foliage even with 4X MSAA enabled.
+replace("src/d3d9/d3d9_adapter.cpp",
+        "    if (CheckFormat == D3D9Format::ATOC && surface)\n"
+        "      return D3D_OK;\n",
+        "    if (CheckFormat == D3D9Format::ATOC && surface)\n"
+        "      return D3DERR_NOTAVAILABLE;\n")
+replace("src/d3d9/d3d9_device.h",
+        "    inline bool IsAlphaToCoverageEnabled() {\n"
+        "      const bool alphaTest = m_state.renderStates[D3DRS_ALPHATESTENABLE] != 0;\n\n"
+        "      return m_amdATOC || (m_nvATOC && alphaTest);\n"
+        "    }\n",
+        "    inline bool IsAlphaToCoverageEnabled() {\n"
+        "      return false;\n"
+        "    }\n")
 (args.output / "ANDROID_PREPARE_SHA256").write_text(hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest() + "\n", encoding="ascii")
