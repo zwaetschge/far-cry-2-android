@@ -75,4 +75,6 @@
     <string name="imp_done">"Game data imported: %1$d files, %2$.1f GB."</string>
     <string name="touch_high">"FIRE"</string>
     <string name="touch_lock">"AIM"</string>
+    <string name="set_aspect">Display</string>
+    <string name="set_aspect_vals">Fill screen|16:9 fit</string>
 </resources>

@@ -112,6 +112,20 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         S.apply(this, Launcher.get(prefs, "lang"));
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         FrameLayout frame = new FrameLayout(this);
+        frame.setBackgroundColor(Color.BLACK);
+        // Keep the game surface and touch coordinates in the same viewport.
+        FrameLayout viewport = new FrameLayout(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                if ("fit16".equals(Launcher.get(prefs, "aspect"))) {
+                    int w = MeasureSpec.getSize(widthSpec), h = MeasureSpec.getSize(heightSpec);
+                    widthSpec = MeasureSpec.makeMeasureSpec(Math.min(w, h * 16 / 9), MeasureSpec.EXACTLY);
+                    heightSpec = MeasureSpec.makeMeasureSpec(Math.min(h, w * 9 / 16), MeasureSpec.EXACTLY);
+                }
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        frame.addView(viewport, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER));
         SurfaceView sv = new SurfaceView(this);
         gameView = sv;
         sv.getHolder().addCallback(this);
@@ -160,7 +174,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             }
             return false;
         });
-        frame.addView(sv, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        viewport.addView(sv, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         // On-screen FPS gamepad (setting "Touch controls"; automatic = when no controller is there)
         touchPad = new TouchPad(this, new TouchPad.Listener() {
             @Override public void onPad(int buttons, int lt, int rt, int lx, int ly, int rx, int ry) {
@@ -179,7 +193,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             }
         });
         touchPad.setVisibility(View.GONE);
-        frame.addView(touchPad, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        viewport.addView(touchPad, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         // Soft keyboard + quick TouchPad toggle top-right.
         textSink = new TextSink(this, (vk, down) -> nativeKey(vk, down));
         frame.addView(textSink, new FrameLayout.LayoutParams(1, 1));
@@ -260,6 +274,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         }
         customDrivers = new CustomDriverManager(this, prefs);
         launcher = new Launcher(this, prefs, new Launcher.Actions() {
+            @Override public void onAspectChanged() { viewport.requestLayout(); }
             @Override public void play() { startGame(); }
             @Override public void importFolder() { pickFolder(); }
             @Override public void importZip() { pickZip(); }
@@ -687,7 +702,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 + "App: " + ver + " (versionCode=" + code + ", mode=" + (nativeIsLazyJit() ? "Lazy JIT" : "AOT + Lazy JIT") + ")\n"
                 + "Device: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL
                 + " (Android " + android.os.Build.VERSION.RELEASE + ", SDK " + android.os.Build.VERSION.SDK_INT + ", ABI " + abi + ")\n"
-                + "Settings: res=" + Launcher.get(prefs, "res") + " | fps=" + Launcher.get(prefs, "fps") + " | lang=" + Launcher.get(prefs, "lang") + "\n"
+                + "Settings: res=" + Launcher.get(prefs, "res") + " | aspect=" + Launcher.get(prefs, "aspect") + " | fps=" + Launcher.get(prefs, "fps") + " | lang=" + Launcher.get(prefs, "lang") + "\n"
                 + "Vulkan Driver Config: " + drvMode + " | Custom: " + customInfo + "\n"
                 + "Vulkan Driver Native: " + (nativeDrv != null && !nativeDrv.isEmpty() ? nativeDrv : "(not started)") + "\n"
                 + "=============================\n";
@@ -946,19 +961,24 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                     || dev.getMotionRange(MotionEvent.AXIS_BRAKE) != null
                     || dev.getMotionRange(MotionEvent.AXIS_GAS) != null);
 
-            float rxVal, ryVal, ltVal, rtVal;
-            if ((hasRX || hasRY) && (!(hasZ && hasRZ) || !hasStdTrig)) {
-                rxVal = e.getAxisValue(MotionEvent.AXIS_RX);
-                ryVal = e.getAxisValue(MotionEvent.AXIS_RY);
-                ltVal = hasStdTrig ? Math.max(normTrigger(dev, e, MotionEvent.AXIS_LTRIGGER), normTrigger(dev, e, MotionEvent.AXIS_BRAKE))
-                        : normTrigger(dev, e, MotionEvent.AXIS_Z);
-                rtVal = hasStdTrig ? Math.max(normTrigger(dev, e, MotionEvent.AXIS_RTRIGGER), normTrigger(dev, e, MotionEvent.AXIS_GAS))
-                        : normTrigger(dev, e, MotionEvent.AXIS_RZ);
-            } else {
-                rxVal = e.getAxisValue(MotionEvent.AXIS_Z);
-                ryVal = e.getAxisValue(MotionEvent.AXIS_RZ);
-                ltVal = Math.max(normTrigger(dev, e, MotionEvent.AXIS_LTRIGGER), normTrigger(dev, e, MotionEvent.AXIS_BRAKE));
-                rtVal = Math.max(normTrigger(dev, e, MotionEvent.AXIS_RTRIGGER), normTrigger(dev, e, MotionEvent.AXIS_GAS));
+            boolean useRx = (hasRX || hasRY) && (!(hasZ && hasRZ) || !hasStdTrig);
+            float rxVal = e.getAxisValue(useRx ? MotionEvent.AXIS_RX : MotionEvent.AXIS_Z);
+            float ryVal = e.getAxisValue(useRx ? MotionEvent.AXIS_RY : MotionEvent.AXIS_RZ);
+            float ltVal = 0f, rtVal = 0f;
+            if (hasStdTrig) {
+                // BRAKE/GAS can alias the dedicated axes with a different resting value.
+                ltVal = normTrigger(dev, e, dev.getMotionRange(MotionEvent.AXIS_LTRIGGER) != null
+                        ? MotionEvent.AXIS_LTRIGGER : MotionEvent.AXIS_BRAKE);
+                rtVal = normTrigger(dev, e, dev.getMotionRange(MotionEvent.AXIS_RTRIGGER) != null
+                        ? MotionEvent.AXIS_RTRIGGER : MotionEvent.AXIS_GAS);
+            } else if (useRx && hasZ && !hasRZ && dev.getMotionRange(MotionEvent.AXIS_Z).getMin() < 0) {
+                // Legacy combined Z is centered at zero, with opposite signs for LT and RT.
+                float z = e.getAxisValue(MotionEvent.AXIS_Z);
+                ltVal = Math.max(0f, -z);
+                rtVal = Math.max(0f, z);
+            } else if (useRx) {
+                ltVal = normTrigger(dev, e, MotionEvent.AXIS_Z);
+                rtVal = normTrigger(dev, e, MotionEvent.AXIS_RZ);
             }
             st[6] = axis(rxVal);
             st[7] = axis(-ryVal);

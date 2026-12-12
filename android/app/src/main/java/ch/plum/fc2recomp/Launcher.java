@@ -31,6 +31,7 @@ final class Launcher {
         void importZip();
         void cancelImport();
         void onLanguageChanged(String lang);
+        void onAspectChanged();
         void clearJitCache();
         String jitCacheInfo();
         void importCustomDriver();
@@ -224,18 +225,19 @@ final class Launcher {
     }
 
     // settings: key, labelRes, values (stored), labelsRes (0 = native language names)
-    static final String[] SETTING_KEYS = { "lang", "res", "driver", "fps", "touch", "tap_click", "log" };
-    static final int[] SETTING_LABELS = { R.string.set_lang, R.string.set_res, R.string.set_driver, R.string.set_fps, R.string.set_touch, R.string.set_tap_click, R.string.set_log };
+    static final String[] SETTING_KEYS = { "lang", "res", "aspect", "driver", "fps", "touch", "tap_click", "log" };
+    static final int[] SETTING_LABELS = { R.string.set_lang, R.string.set_res, R.string.set_aspect, R.string.set_driver, R.string.set_fps, R.string.set_touch, R.string.set_tap_click, R.string.set_log };
     static final String[] SETTING_VALS = {
             "English|German|French|Italian|Spanish",
             "720|600|900|1080|native|ingame",
+            "fill|fit16",
             "auto|turnip|system|custom",
             "60|30",
             "auto|on|off",
             "1|0",
             "0|1",
     };
-    static final int[] SETTING_VAL_LABELS = { 0, R.string.set_res_vals, R.string.set_driver_vals, R.string.set_fps_vals, R.string.set_touch_vals, R.string.set_tap_click_vals, R.string.set_log_vals };
+    static final int[] SETTING_VAL_LABELS = { 0, R.string.set_res_vals, R.string.set_aspect_vals, R.string.set_driver_vals, R.string.set_fps_vals, R.string.set_touch_vals, R.string.set_tap_click_vals, R.string.set_log_vals };
     static final String[] LANG_NAMES = { "English", "Deutsch", "Français", "Italiano", "Español" };
 
     static String get(SharedPreferences p, String key) {
@@ -287,6 +289,7 @@ final class Launcher {
                 int i = 0; for (int k = 0; k < vals.length; k++) if (vals[k].equals(cur)) i = k;
                 String next = vals[(i + 1) % vals.length];
                 prefs.edit().putString(key, next).apply();
+                if (key.equals("aspect")) act.onAspectChanged();
                 if (key.equals("lang")) act.onLanguageChanged(next);
                 else refresh.run();
             });
