@@ -620,6 +620,26 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         return "";
     }
 
+    // Dunia otherwise creates a 1066x600 viewport inside the requested backbuffer
+    // on first launch. Native sync handles subsequent launches and existing profiles.
+    private static void seedRenderProfile(File user, String resolution) {
+        if (resolution == null || !resolution.matches("[0-9]+x[0-9]+")) return;
+        File dir = new File(user, "Users/Player/Documents/My Games/Far Cry 2");
+        File profile = new File(dir, "GamerProfile.xml");
+        if (profile.exists()) return;
+        String[] size = resolution.split("x");
+        String xml = "<GamerProfile><RenderProfile ResolutionX=\"" + size[0]
+                + "\" ResolutionY=\"" + size[1]
+                + "\" Fullscreen=\"1\" AlphaToCoverage=\"0\" Platform=\"d3d9\" /></GamerProfile>";
+        try {
+            java.nio.file.Files.createDirectories(dir.toPath());
+            java.nio.file.Files.write(profile.toPath(), xml.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    java.nio.file.StandardOpenOption.CREATE_NEW);
+        } catch (java.io.IOException ex) {
+            Log.w(TAG, "Cannot initialize render profile", ex);
+        }
+    }
+
     void startGame() {
         if (started || !gameReady() || importer != null) return;
         if (!surfaceReady) { startPending = true; return; }
@@ -642,6 +662,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             String resPref = Launcher.get(prefs, "res");
             String resVal = resolveRenderRes(resPref);
             nativeSetEnv("AC_RENDER_RES", resVal != null ? resVal : "");
+            seedRenderProfile(userDir(), resVal);
         }
         String drvMode = Launcher.get(prefs, "driver");
         if (!envs.contains(";AC_VK_DRIVER=")) nativeSetEnv("AC_VK_DRIVER", drvMode);
